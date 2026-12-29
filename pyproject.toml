@@ -1,0 +1,18 @@
+# Tooling configuration only - the project is run as a source tree, not installed
+# as a package, so there is deliberately no [project] table here.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# makes `src` importable without installing the project (CI runs plain `pytest`,
+# which - unlike `python -m pytest` - does not add the working directory to sys.path)
+pythonpath = ["."]
+addopts = "-ra"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
