@@ -78,22 +78,36 @@ def _fmt(value) -> str:
     return escape(str(value))
 
 
+def _cell(value) -> str:
+    """Render one table cell: dashes for nulls, thousands separators for numbers."""
+    if isinstance(value, str):
+        return escape(value)
+    try:
+        if pd.isna(value):
+            return "-"
+    except (TypeError, ValueError):
+        pass
+    if isinstance(value, bool):
+        return escape(str(value))
+    if isinstance(value, int):
+        return f"{value:,}"
+    if isinstance(value, float):
+        if value.is_integer() and abs(value) < 1e15:
+            return f"{int(value):,}"
+        return f"{value:,.2f}"
+    return escape(str(value))
+
+
 def _table(df: pd.DataFrame, max_rows: int = 14) -> str:
-    view = df.head(max_rows).copy()
-    for col in view.columns:
-        if view[col].dtype.kind in "if":
-            view[col] = view[col].map(
-                lambda v: "-" if pd.isna(v) else (f"{v:,.2f}" if isinstance(v, float) else f"{v:,}"))
+    view = df.head(max_rows)
     head = "".join(f"<th>{escape(str(c))}</th>" for c in view.columns)
     rows = []
     for _, row in view.iterrows():
         cells = []
         for c in view.columns:
             val = row[c]
-            cls = ""
-            if str(val) in ("PASS", "FAIL"):
-                cls = f' class="{str(val).lower()}"'
-            cells.append(f"<td{cls}>{escape(str(val))}</td>")
+            cls = f' class="{val.lower()}"' if str(val) in ("PASS", "FAIL") else ""
+            cells.append(f"<td{cls}>{_cell(val)}</td>")
         rows.append("<tr>" + "".join(cells) + "</tr>")
     more = ""
     if len(df) > max_rows:

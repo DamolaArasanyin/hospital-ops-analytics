@@ -21,3 +21,4 @@ logs/
 
 # OS
 .DS_Store
+reports/sql_results/manifest.json
