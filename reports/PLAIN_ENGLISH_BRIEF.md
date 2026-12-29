@@ -64,23 +64,23 @@ The gap between what is billed and what is collected is the largest single pot o
 
 ---
 
-## Pictures, if you prefer them to numbers
+## The four charts that matter most
 
-![Inpatient volume and length of stay by month](figures/fig1_monthly_volume_and_alos.png)
+![How many patients came each month, and how long they stayed.](figures/fig1_monthly_volume_and_alos.png)
 
-*Inpatient volume and length of stay by month*
+*How many patients came each month, and how long they stayed.*
 
-![ED arrivals by weekday and hour](figures/fig4_ed_arrivals_heatmap.png)
+![When casualty is busy: darker means more arrivals.](figures/fig4_ed_arrivals_heatmap.png)
 
-*ED arrivals by weekday and hour*
+*When casualty is busy: darker means more arrivals.*
 
-![Daily bed occupancy against the 85% trigger](figures/fig7_occupancy_trend.png)
+![How full the beds were every day; the dashed line is the 85% danger mark.](figures/fig7_occupancy_trend.png)
 
-*Daily bed occupancy against the 85% trigger*
+*How full the beds were every day; the dashed line is the 85% danger mark.*
 
-![Top bed-day consuming diagnoses](figures/fig8_bed_days_by_diagnosis.png)
+![Which illnesses use up the most bed-nights.](figures/fig8_bed_days_by_diagnosis.png)
 
-*Top bed-day consuming diagnoses*
+*Which illnesses use up the most bed-nights.*
 
 ---
 
