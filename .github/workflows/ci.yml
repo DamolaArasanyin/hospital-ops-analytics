@@ -72,6 +72,7 @@ jobs:
           name: analysis-report
           path: |
             reports/hospital_ops_report.html
+            reports/PLAIN_ENGLISH_BRIEF.md
             reports/figures/*.png
             reports/sql_results/*.csv
           retention-days: 14

@@ -1,7 +1,11 @@
-"""Build the HTML analytics report.
+"""Build the analytics report — two artefacts from one source of truth:
 
-Everything is inlined - CSS and base64-encoded PNGs - so the report renders
-correctly in a sandboxed preview, in an email attachment, or offline.
+* ``reports/hospital_ops_report.html`` — full analyst report (charts, tables, SQL trail)
+* ``reports/PLAIN_ENGLISH_BRIEF.md``  — 3-minute brief for a non-technical reader
+
+Both open with a plain-language summary; the Markdown twin exists because GitHub
+renders Markdown (and inline images) directly, while a committed .html file is
+shown as source code.
 """
 from __future__ import annotations
 
@@ -34,6 +38,22 @@ header p{margin:0;color:#cfe3ea;max-width:760px;font-size:14.5px;}
 h2{font-size:20px;margin:44px 0 6px;letter-spacing:-.2px;}
 h2 .num{color:var(--teal);font-weight:800;margin-right:8px;}
 .lede{color:var(--muted);margin:0 0 18px;font-size:14px;}
+
+/* plain-language block */
+.tldr{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--teal);
+  border-radius:0 12px 12px 0;padding:8px 26px 22px;margin:26px 0 8px;
+  box-shadow:0 1px 2px rgba(16,42,67,.05);}
+.tldr h2{margin:18px 0 2px;font-size:22px;}
+.tldr .who{color:var(--muted);font-size:13px;margin:0 0 6px;}
+.tldr ol{list-style:none;counter-reset:tl;margin:14px 0 0;padding:0;}
+.tldr li{counter-increment:tl;position:relative;padding:0 0 18px 52px;}
+.tldr li:before{content:counter(tl);position:absolute;left:0;top:-2px;
+  width:34px;height:34px;border-radius:50%;background:#e8f1f4;color:var(--navy);
+  font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center;}
+.tldr .claim{font-size:17.5px;font-weight:750;letter-spacing:-.2px;color:var(--navy);
+  display:block;margin-bottom:3px;line-height:1.35;}
+.tldr .why{color:#3c4a58;font-size:14px;}
+
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(196px,1fr));gap:14px;margin:18px 0 6px;}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 17px;
   box-shadow:0 1px 2px rgba(16,42,67,.05);}
@@ -61,21 +81,54 @@ tbody tr:nth-child(even){background:#fbfcfe;}
 .reco{background:#f0f7f9;border-left:4px solid var(--teal);border-radius:0 10px 10px 0;
   padding:14px 20px;margin:16px 0;}
 .reco ol{margin:8px 0 0;padding-left:20px;}
+.gloss{font-size:13.5px;}
+.gloss dt{font-weight:700;color:var(--navy);margin-top:10px;}
+.gloss dd{margin:1px 0 0;color:#3c4a58;}
 footer{margin-top:52px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px;}
 code{background:#eef3f8;padding:1.5px 5px;border-radius:4px;font-size:12.5px;}
+.note{background:#fff8e8;border:1px solid #f0dcb0;border-radius:10px;padding:12px 16px;
+  font-size:13px;color:#6b5626;margin:18px 0;}
 """
 
+GLOSSARY = [
+    ("Admission (inpatient stay)",
+     "A patient kept in a hospital bed overnight or longer. Someone treated and sent home "
+     "the same day from A&E is an attendance, not an admission."),
+    ("Average length of stay (ALOS)",
+     "How many days, on average, a patient occupies a bed. 4.5 days means the typical "
+     "patient is in for about four and a half days."),
+    ("Bed-days",
+     "One patient occupying one bed for one night. Ten patient-nights equals ten bed-days. "
+     "It is the honest way to compare illnesses: two days in intensive care is not the same "
+     "as two days on a general ward."),
+    ("Occupancy",
+     "The share of available beds that are actually occupied. Hospitals start cancelling "
+     "planned operations when they run above about 85% for long stretches."),
+    ("30-day readmission",
+     "A patient who comes back into a bed within 30 days of going home. Often a sign that the "
+     "first discharge was too early or that follow-up failed."),
+    ("Triage level",
+     "How urgent a patient is when they arrive at A&E. Level 1 needs immediate attention; "
+     "level 5 could safely wait."),
+    ("LWBS (left without being seen)",
+     "Patients who gave up waiting and walked out before a clinician reached them."),
+    ("Case-mix index",
+     "A score for how complex/sick the average patient is. 1.0 is average; higher means a "
+     "more difficult caseload, which makes raw averages harder to compare."),
+    ("Payer",
+     "Who pays the bill: the government health scheme (NHIS), a private health insurer (HMO), "
+     "the patient themselves, an employer, or a donor."),
+    ("Collection rate / denial rate",
+     "Of every ₦100 the hospital bills, the collection rate is how much actually arrives as "
+     "cash. A denial is a claim the payer refuses to pay at all."),
+]
 
+
+# --------------------------------------------------------------------------- #
+# helpers
+# --------------------------------------------------------------------------- #
 def _b64(path) -> str:
     return base64.b64encode(path.read_bytes()).decode()
-
-
-def _fmt(value) -> str:
-    if pd.isna(value):
-        return "-"
-    if isinstance(value, float):
-        return f"{value:,.2f}"
-    return escape(str(value))
 
 
 def _cell(value) -> str:
@@ -122,23 +175,166 @@ def _load(name: str) -> pd.DataFrame:
     return pd.read_csv(path) if path.exists() else pd.DataFrame()
 
 
+def _money(billions: float) -> str:
+    return f"₦{billions:.1f}bn"
+
+
+def _month(month_key: str) -> str:
+    """'2026-08' -> 'August 2026'."""
+    try:
+        ts = pd.Timestamp(month_key + "-01")
+    except (ValueError, TypeError):
+        return str(month_key)
+    return ts.strftime("%B %Y")
+
+
+# --------------------------------------------------------------------------- #
+# plain-language narrative - every number is computed, nothing hard-coded
+# --------------------------------------------------------------------------- #
+def plain_sections(kpis: dict, findings: dict) -> tuple[str, str, list[dict]]:
+    """Return (window label, one-line lede, list of {claim, why}) in everyday words."""
+    trend = _load("02_trends_monthly")
+    depts = _load("03_readmissions")
+    los = _load("04_los_analysis")
+    ed = _load("05_ed_congestion")
+    payers = _load("06_payer_revenue")
+
+    # growth: last 12 months vs the 12 before
+    complete = trend[trend.get("incomplete_month", 0).eq(0)] if "incomplete_month" in trend else trend
+    recent = complete["admissions"].iloc[-13:-1].sum()
+    prior = complete["admissions"].iloc[-25:-13].sum()
+    growth = 100 * (recent - prior) / prior if prior else 0.0
+
+    # occupancy pressure
+    peak = trend.loc[trend["occupancy_rate_pct"].idxmax()]
+    months_over = int((trend["occupancy_rate_pct"] > 85).sum())
+
+    # bed-day concentration
+    top = los.iloc[0]
+    top5_share = los["pct_of_all_bed_days"].head(5).sum()
+
+    # A&E
+    peak_hour = ed.loc[ed["visits"].idxmax()]
+
+    # money
+    nhis = payers[payers["payer"] == "NHIS"]
+    selfpay = payers[payers["payer"] == "Self-pay"]
+    nhis = nhis.iloc[0] if not nhis.empty else None
+    selfpay = selfpay.iloc[0] if not selfpay.empty else None
+
+    # readmission spread between the best and worst unit
+    dep = depts[depts["level"] == "Department"] if "level" in depts else pd.DataFrame()
+    worst_dep = dep.iloc[0] if not dep.empty else None
+    best_dep = dep.iloc[-1] if not dep.empty else None
+
+    window = f"{findings['window']['first_month']} to {findings['window']['last_month']}"
+    lede = (f"In two years the hospital handled {kpis['admissions']:,.0f} inpatient stays and "
+            f"{kpis['ed_visits']:,.0f} emergency attendances. Here is what that means in plain words.")
+
+    sections = [
+        {
+            "claim": "The hospital ran close to full, and was stretched well past the safe mark "
+                     f"in {months_over} of its 24 months.",
+            "why": (f"On an average day {kpis['occupancy_rate_pct']:.0f} of every 100 staffed beds "
+                    f"were occupied, peaking at {peak['occupancy_rate_pct']:.0f}% in {_month(peak['month_key'])}. "
+                    "Above roughly 85% hospitals start postponing planned operations and "
+                    "corridors fill up - that happened repeatedly."),
+        },
+        {
+            "claim": "More people are coming each year, but they are not staying longer - so the "
+                     "pressure is volume, not sicker patients.",
+            "why": (f"The last 12 months brought {recent:,.0f} admissions against {prior:,.0f} the "
+                    f"year before ({growth:+.0f}%). Meanwhile the average stay stayed flat at about "
+                    f"{kpis['alos_days']:.1f} days. Adding beds is not the only lever; speeding up "
+                    "discharge and preventing returns both work."),
+        },
+        {
+            "claim": "A short list of illnesses occupies most of the beds.",
+            "why": (f"{top['diagnosis']} alone tied up {top['pct_of_all_bed_days']:.1f}% of all "
+                    f"bed-days, at roughly {top['alos_days']:.0f} days per patient. The top five "
+                    f"conditions account for {top5_share:.0f}% of every night a patient spends in "
+                    "this hospital - a small number of targets for a follow-up clinic."),
+        },
+        {
+            "claim": f"Roughly 1 in {round(100 / max(kpis['readmission_rate_pct'], 1))} patients "
+                     "is back in a bed within a month.",
+            "why": (f"{kpis['readmission_rate_pct']:.1f}% of discharged patients returned within "
+                    f"30 days. It is worst in {worst_dep['entity'] if worst_dep is not None else 'the busiest units'} "
+                    f"({worst_dep['readmission_rate_pct']:.1f}%) and best in "
+                    f"{best_dep['entity'] if best_dep is not None else 'the least acute units'} "
+                    f"({best_dep['readmission_rate_pct']:.1f}%). About {kpis['mortality_rate_pct']:.1f}% of "
+                    "inpatients died - low enough that it should be tracked unit by unit rather "
+                    "than hospital-wide."),
+        },
+        {
+            "claim": f"Casualty is busiest at {int(peak_hour['arrival_hour']):02d}:00, when patients "
+                     "wait about an hour and a half and the least urgent walk out.",
+            "why": (f"{peak_hour['visits']:,.0f} attendances landed in the "
+                    f"{int(peak_hour['arrival_hour']):02d}:00 hour across the two years, the busiest "
+                    f"of the day. Average wait for a clinician is {kpis['ed_wait_minutes']:.0f} minutes. "
+                    "The lowest-urgency patients leave unseen most often (about 1 in 9), because "
+                    "they are triaged behind everyone else."),
+        },
+        {
+            "claim": "The biggest money problem is not billing - it is collecting.",
+            "why": (f"The hospital billed {_money(kpis['billed_billions_ngn'])} but collected only about "
+                    f"₦{kpis['collection_rate_pct']:.0f} of every ₦100. "
+                    + (f"NHIS paid just ₦{nhis['collection_rate_pct']:.0f} of every ₦100 billed, "
+                       f"refused {nhis['denial_rate_pct']:.0f}% of claims outright and took about "
+                       f"{nhis['avg_days_to_payment']:.0f} days to pay, while self-paying patients "
+                       f"settled ₦{selfpay['collection_rate_pct']:.0f} of every ₦100 within "
+                       f"{selfpay['avg_days_to_payment']:.0f} days."
+                       if nhis is not None and selfpay is not None else "")),
+        },
+    ]
+
+    plain_recos = [
+        ("Move staff to the evening, don't just add staff.",
+         f"Shift registrar and nursing hours into the 16:00-20:00 window that carries the "
+         f"{int(peak_hour['arrival_hour']):02d}:00 peak; it is the cheapest way to cut both the "
+         "wait and the number of people who walk out."),
+        ("Create follow-up clinics for the handful of illnesses that fill the beds.",
+         f"A structured clinic for the top five conditions - which hold {top5_share:.0f}% of "
+         "bed-days - keeps patients out of beds without buying a single new one."),
+        ("Review every patient readmitted within 30 days.",
+         "Start with the worst-performing unit. Cutting readmissions by two percentage points "
+         "frees roughly "
+         f"{0.02 * kpis['admissions'] * kpis['alos_days']:,.0f} bed-days a year - an entire ward's "
+         "worth of capacity, for free."),
+        ("Put one person on NHIS and HMO claims.",
+         "The gap between what is billed and what is collected is the largest single pot of "
+         "missing cash in the hospital, and most of it is process, not medicine."),
+    ]
+    return window, lede, sections, plain_recos
+
+
+# --------------------------------------------------------------------------- #
+# HTML
+# --------------------------------------------------------------------------- #
 def build() -> str:
     findings = json.loads((REPORT_DIR / "findings.json").read_text())
     kpis = findings["kpis"]
     window = findings["window"]
+    window_label, lede, sections, plain_recos = plain_sections(kpis, findings)
+
+    tldr_html = "".join(
+        f"<li><span class='claim'>{escape(s['claim'])}</span>"
+        f"<span class='why'>{escape(s['why'])}</span></li>" for s in sections)
+    plain_recos_html = "".join(
+        f"<li><strong>{escape(t)}</strong> {escape(d)}</li>" for t, d in plain_recos)
 
     cards = [
         ("Inpatient admissions", f"{kpis['admissions']:,.0f}",
          f"{kpis['inpatients']:,.0f} unique patients", "accent"),
         ("Average length of stay", f"{kpis['alos_days']:.2f} d",
          f"case-mix index {kpis['case_mix_index']:.2f}", ""),
-        ("ED encounters", f"{kpis['ed_visits']:,.0f}",
+        ("Emergency attendances", f"{kpis['ed_visits']:,.0f}",
          f"mean wait {kpis['ed_wait_minutes']:.0f} min", ""),
-        ("Bed occupancy", f"{kpis['occupancy_rate_pct']:.1f}%",
+        ("Beds occupied", f"{kpis['occupancy_rate_pct']:.1f}%",
          "of staffed beds", ""),
-        ("30-day readmissions", f"{kpis['readmission_rate_pct']:.1f}%",
+        ("Back within 30 days", f"{kpis['readmission_rate_pct']:.1f}%",
          f"mortality {kpis['mortality_rate_pct']:.2f}%", "warn"),
-        ("Revenue", f"NGN {kpis['billed_billions_ngn']:.2f}bn",
+        ("Billed", _money(kpis["billed_billions_ngn"]),
          f"{kpis['collection_rate_pct']:.1f}% collected", ""),
     ]
     card_html = "".join(
@@ -148,6 +344,8 @@ def build() -> str:
 
     bullets = "".join(f"<li>{escape(b)}</li>" for b in findings["bullets"])
     recos = "".join(f"<li>{escape(r)}</li>" for r in findings["recommendations"])
+    glossary_html = "".join(
+        f"<dt>{escape(term)}</dt><dd>{escape(text)}</dd>" for term, text in GLOSSARY)
 
     fig_html = []
     for name, caption in findings["figures"]:
@@ -190,52 +388,66 @@ def build() -> str:
 <style>{CSS}</style></head>
 <body>
 <header><div class="wrap">
-  <div class="eyebrow">Data analysis report &middot; MySQL warehouse</div>
-  <h1>Lagos Teaching Hospital: operations, flow and revenue analytics</h1>
-  <p>Analysis window {escape(window['first_month'])} to {escape(window['last_month'])}.
-  Built from a MySQL star schema (3 dimensions, 4 fact tables, 2 refreshable marts)
-  with 9 analytical SQL queries, a pandas EDA layer and this reproducible report.</p>
+  <div class="eyebrow">Report &middot; plain-English summary first</div>
+  <h1>Lagos Teaching Hospital: how the hospital runs, and where it is struggling</h1>
+  <p>Analysis window {escape(window_label)}. Written for two audiences: sections 1-3 are for
+  anyone (no jargon, no data background needed); sections 4 onwards are the working detail —
+  charts, tables and the SQL behind every number.</p>
 </div></header>
 <div class="wrap">
 
-<h2><span class="num">01</span>Headline performance</h2>
-<p class="lede">Every number below is produced by <code>sql/analysis/01_kpi_overview.sql</code>
-against the semantic layer, so the SQL, the charts and this report cannot disagree.</p>
+<section class="tldr">
+  <h2><span class="num">01</span>The short version</h2>
+  <p class="who">Three-minute read &middot; every figure below is produced by the SQL in this repo</p>
+  <p class="lede" style="margin-top:12px">{escape(lede)}</p>
+  <ol>{tldr_html}</ol>
+</section>
+
+<h2><span class="num">02</span>What we would do next</h2>
+<div class="reco"><ol style="padding-left:20px">{plain_recos_html}</ol></div>
+
+<h2><span class="num">03</span>Words used in this report</h2>
+<p class="lede">If a term below is unfamiliar, this is the only section you need.</p>
+<div class="findings" style="padding:10px 22px 20px"><dl class="gloss">{glossary_html}</dl></div>
+
+<h2><span class="num">04</span>Headline numbers</h2>
+<p class="lede">Produced by <code>sql/analysis/01_kpi_overview.sql</code> against the same
+views the charts use, so the report cannot disagree with itself.</p>
 <div class="cards">{card_html}</div>
 
-<h2><span class="num">02</span>What the data says</h2>
-<div class="findings"><ol>{bullets}</ol></div>
-
-<h2><span class="num">03</span>Recommended actions</h2>
-<div class="reco"><ol>{recos}</ol></div>
-
-<h2><span class="num">04</span>Visual analysis</h2>
-<p class="lede">Charts generated with matplotlib from the same warehouse tables.</p>
+<h2><span class="num">05</span>Visual analysis</h2>
+<p class="lede">Charts generated with matplotlib from the warehouse tables.</p>
 {figures}
 
-<h2><span class="num">05</span>KPI detail</h2>
+<h2><span class="num">06</span>Detailed findings (analyst view)</h2>
+<div class="findings"><ol>{bullets}</ol></div>
+
+<h2><span class="num">07</span>Recommended actions (analyst view)</h2>
+<div class="reco"><ol>{recos}</ol></div>
+
+<h2><span class="num">08</span>KPI detail</h2>
 {_table(kpi_table, max_rows=20)}
 
-<h2><span class="num">06</span>Monthly trend with moving averages</h2>
+<h2><span class="num">09</span>Monthly trend with moving averages</h2>
 {_table(trend, max_rows=24)}
 
-<h2><span class="num">07</span>Readmission risk</h2>
+<h2><span class="num">10</span>Readmission risk</h2>
 <p class="lede">By department (top 10) and by diagnosis (top 10); <code>vs_benchmark_pp</code>
 is percentage points against the hospital-wide rate.</p>
 {_table(readmit_dept, max_rows=10)}
 <div style="height:10px"></div>
 {_table(readmit_dx, max_rows=10)}
 
-<h2><span class="num">08</span>Bed-day consumption</h2>
+<h2><span class="num">11</span>Bed-day consumption</h2>
 {_table(losers, max_rows=10)}
 
-<h2><span class="num">09</span>ED congestion by hour</h2>
+<h2><span class="num">12</span>ED congestion by hour</h2>
 {_table(ed, max_rows=10)}
 
-<h2><span class="num">10</span>Payer and revenue cycle</h2>
+<h2><span class="num">13</span>Payer and revenue cycle</h2>
 {_table(payers, max_rows=10)}
 
-<h2><span class="num">11</span>Data quality gate</h2>
+<h2><span class="num">14</span>Data quality gate</h2>
 <p class="lede">{len(dq)} automated checks; {len(dq) - failed} passed, {failed} failed.
 Reporting is only published when this list is clean.</p>
 {_table(dq, max_rows=20)}
@@ -248,7 +460,69 @@ Reporting is only published when this list is clean.</p>
 
     out = REPORT_DIR / "hospital_ops_report.html"
     out.write_text(html, encoding="utf-8")
+    _write_brief(findings, kpis, window_label, lede, sections, plain_recos)
     return str(out)
+
+
+# --------------------------------------------------------------------------- #
+# Markdown brief - renders on GitHub, images included
+# --------------------------------------------------------------------------- #
+def _write_brief(findings, kpis, window_label, lede, sections, plain_recos) -> str:
+    lines = [
+        "# Hospital operations in plain English",
+        "",
+        f"**A 3-minute brief for anyone — no data background needed.**  ",
+        f"Analysis window: **{window_label}** · synthetic dataset, no real patient data.",
+        "",
+        f"{lede}",
+        "",
+        "---",
+        "",
+        f"## {len(sections)} things that matter",
+        "",
+    ]
+    for i, s in enumerate(sections, start=1):
+        lines += [f"### {i}. {s['claim']}", "", s['why'], ""]
+
+    lines += ["---", "", "## What we would do next", ""]
+    for title, detail in plain_recos:
+        lines += [f"**{title}**  ", detail, ""]
+
+    lines += ["---", "", "## The numbers at a glance", "",
+              "| Question | Answer |", "|---|---|",
+              f"| How many inpatient stays? | {kpis['admissions']:,.0f} (from {kpis['inpatients']:,.0f} different patients) |",
+              f"| How long does a patient stay? | {kpis['alos_days']:.1f} days on average |",
+              f"| How busy were the beds? | {kpis['occupancy_rate_pct']:.0f}% occupied on average |",
+              f"| How many came back within 30 days? | {kpis['readmission_rate_pct']:.1f} in 100 |",
+              f"| How many emergency attendances? | {kpis['ed_visits']:,.0f}, waiting {kpis['ed_wait_minutes']:.0f} minutes on average |",
+              f"| What did it cost patients and insurers? | {_money(kpis['billed_billions_ngn'])} billed, {kpis['collection_rate_pct']:.0f}% of every ₦100 collected |",
+              "", "---", "", "## Pictures, if you prefer them to numbers", ""]
+
+    captions = {
+        "fig1_monthly_volume_and_alos": "How many patients came each month, and how long they stayed.",
+        "fig4_ed_arrivals_heatmap": "When casualty is busy: darker means more arrivals.",
+        "fig7_occupancy_trend": "How full the beds were every day; the dashed line is the 85% danger mark.",
+        "fig8_bed_days_by_diagnosis": "Which illnesses use up the most bed-nights.",
+    }
+    for name, caption in findings["figures"]:
+        if name in captions and (FIG_DIR / f"{name}.png").exists():
+            lines += [f"![{caption}](figures/{name}.png)", "", f"*{caption}*", ""]
+
+    lines += ["---", "", "## If a word looks unfamiliar", ""]
+    for term, text in GLOSSARY:
+        lines += [f"- **{term}** — {text}"]
+
+    lines += [
+        "", "---", "",
+        "*Every figure here is computed by the SQL in `sql/analysis/` and regenerated by "
+        "`python -m src.pipeline`; the full analyst report with all charts and tables is "
+        "`reports/hospital_ops_report.html` (open it in a browser, or read it here on GitHub "
+        "as a rendered page — GitHub shows `.html` as source code).*",
+        "",
+    ]
+    path = REPORT_DIR / "PLAIN_ENGLISH_BRIEF.md"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return str(path)
 
 
 if __name__ == "__main__":

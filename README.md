@@ -1,9 +1,22 @@
 # Hospital Operations Analytics — MySQL warehouse + Python pipeline
 
+> **Not a data person?** Read **[`reports/PLAIN_ENGLISH_BRIEF.md`](reports/PLAIN_ENGLISH_BRIEF.md)**
+> first — a 3-minute, jargon-free brief with the six findings, the numbers at a glance and
+> the charts. Every term is explained in a glossary at the end.
+
 An end-to-end data analysis project on **two years of hospital operations data** (Lagos
 teaching-hospital model): a MySQL star-schema warehouse, nine analytical SQL queries
 (window functions, CTEs, stored procedures, generated columns), a pandas EDA layer, a
 data-quality gate, and a single-command reproducible HTML report.
+
+### Which file should I open?
+
+| You want… | Open this |
+|---|---|
+| The plain-English summary (3 min, no jargon) | [`reports/PLAIN_ENGLISH_BRIEF.md`](reports/PLAIN_ENGLISH_BRIEF.md) |
+| The full report with all 8 charts and 8 tables | `reports/hospital_ops_report.html` — **download it and open in a browser**, or serve the repo with GitHub Pages. GitHub displays `.html` files as *source code*, so the page will look like markup if you click it on github.com |
+| Raw query output | `reports/sql_results/*.csv` (regenerate with `make sql`) |
+| The SQL itself | `sql/` — schema, views, procedures, then `sql/analysis/01…09` |
 
 ```
 generate synthetic data  →  load MySQL star schema  →  SQL analysis  →  pandas EDA + charts  →  HTML report
