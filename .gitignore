@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Environment / secrets
+.env
+
+# Generated artifacts
+data/raw/*.csv
+reports/figures/*.png
+reports/sql_results/*.csv
+reports/findings.json
+# the report is a 0.9 MB self-contained artefact; keep it so the repo shows the output
+!reports/hospital_ops_report.html
+logs/
+*.log
+
+# OS
+.DS_Store
